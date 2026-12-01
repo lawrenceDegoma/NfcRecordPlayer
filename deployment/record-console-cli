@@ -1,0 +1,14 @@
+#!/bin/sh
+# /usr/local/bin/record-console — installed by scripts/install_pi.sh.
+#
+# Runs the CLI as the unprivileged service account with the system config, so the
+# owner can simply type `record-console list` (the database and the NFC/GPIO/audio
+# devices belong to that account). Extra --config/--db flags still work: the last
+# one given wins.
+set -e
+BIN=/opt/record-console/venv/bin/record-console
+CONFIG=/etc/record-console/config.yaml
+if [ "$(id -un)" = recordconsole ]; then
+  exec "$BIN" --config "$CONFIG" "$@"
+fi
+exec sudo -u recordconsole -- "$BIN" --config "$CONFIG" "$@"

@@ -1,0 +1,57 @@
+# /etc/systemd/system/record-console.service — installed by scripts/install_pi.sh
+[Unit]
+Description=NFC Record Console
+Documentation=file:///opt/record-console/README.md
+After=local-fs.target sound.target record-console-audio-keepalive.service
+Wants=sound.target
+# Give up after 10 crashes in 5 minutes instead of restart-looping forever.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=recordconsole
+Group=recordconsole
+SupplementaryGroups=gpio spi audio
+ExecStart=/opt/record-console/venv/bin/record-console --config /etc/record-console/config.yaml run --hardware
+WorkingDirectory=/var/lib/record-console
+# lgpio writes small notification files into its working directory.
+Environment=LG_WD=/run/record-console
+Environment=PYTHONUNBUFFERED=1
+
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=60
+TimeoutStopSec=15
+# A wedged event loop stops pinging and systemd restarts the service.
+WatchdogSec=30
+
+StateDirectory=record-console
+StateDirectoryMode=0750
+RuntimeDirectory=record-console
+ConfigurationDirectory=record-console
+UMask=0027
+
+# Least privilege: no root, no capabilities, read-only system.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+# AF_UNIX: mpv IPC, sd_notify, D-Bus (power-off). AF_INET*: Soloist on loopback only.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# PrivateDevices must stay off: the service needs /dev/spidev*, /dev/gpiochip* and /dev/snd.
+
+[Install]
+WantedBy=multi-user.target

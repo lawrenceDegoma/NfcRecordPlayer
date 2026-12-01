@@ -1,0 +1,5 @@
+# Everything that runs on the Pi must keep Unix line endings, even if cloned on Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+deployment/* text eol=lf
+*.svg text eol=lf

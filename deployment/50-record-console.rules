@@ -1,0 +1,13 @@
+// /etc/polkit-1/rules.d/50-record-console.rules — installed by scripts/install_pi.sh
+//
+// Lets the unprivileged `recordconsole` service account ask systemd-logind to power the
+// Pi off (the knob's 3-second long press), and nothing else. No sudo, no root service.
+// Check with:  sudo -u recordconsole busctl call org.freedesktop.login1 \
+//   /org/freedesktop/login1 org.freedesktop.login1.Manager CanPowerOff   →  s "yes"
+polkit.addRule(function (action, subject) {
+    if (subject.user === "recordconsole" &&
+        (action.id === "org.freedesktop.login1.power-off" ||
+         action.id === "org.freedesktop.login1.power-off-multiple-sessions")) {
+        return polkit.Result.YES;
+    }
+});

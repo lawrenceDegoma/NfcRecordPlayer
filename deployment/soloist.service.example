@@ -1,0 +1,40 @@
+# Optional Spotify mode — read docs/SPOTIFY.md first. NOT verified on hardware yet.
+#
+# Spotify Soloist plays through PipeWire (or PulseAudio), which runs inside a *user*
+# session, so this is a systemd **user** unit for the recordconsole account:
+#
+#   sudo loginctl enable-linger recordconsole
+#   sudo -u recordconsole mkdir -p ~recordconsole/.config/systemd/user
+#   sudo cp deployment/soloist.service.example \
+#       ~recordconsole/.config/systemd/user/soloist.service
+#   sudo -u recordconsole XDG_RUNTIME_DIR=/run/user/$(id -u recordconsole) \
+#       systemctl --user enable --now soloist.service
+#
+# The API key lives in /etc/record-console/soloist.env (owner recordconsole, mode 0600):
+#   SOLOIST_API_KEY=…your key from developer.spotify.com/dashboard/soloist…
+# Never commit that file, paste the key into config.yaml, or put it in a shell history.
+# Soloist only accepts the key as a command-line argument, so it is visible in the
+# process list to other local users of the Pi; keep the Pi single-user.
+
+[Unit]
+Description=Spotify Soloist (optional Spotify mode for record-console)
+Documentation=https://developer.spotify.com/documentation/soloist
+After=pipewire.service pipewire-pulse.service network-online.target
+Wants=pipewire.service pipewire-pulse.service
+
+[Service]
+EnvironmentFile=/etc/record-console/soloist.env
+# --ws binds the unauthenticated control API to loopback ONLY. Never use 0.0.0.0.
+ExecStart=/usr/local/bin/soloist \
+    --device-name "Record Console" \
+    --api-key ${SOLOIST_API_KEY} \
+    --cache-size 200 \
+    --ws 127.0.0.1:8765
+Restart=on-failure
+RestartSec=10
+# Exit code 10 means the ~90-day build has expired: don't restart-loop. Install a fresh
+# build (docs/SPOTIFY.md) — `record-console diagnostics` reports the expiry date.
+RestartPreventExitStatus=10
+
+[Install]
+WantedBy=default.target

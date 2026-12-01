@@ -1,0 +1,24 @@
+# /etc/systemd/system/record-console-audio-keepalive.service — optional, installed by
+# scripts/setup_audio.sh (skip with --no-anti-pop).
+#
+# MAX98357A amplifiers click when the I²S clock starts and stops. Streaming silence
+# into the shared dmix device keeps the clock running, so tracks start and stop
+# silently. This is the same approach Adafruit's i2samp installer offers.
+[Unit]
+Description=Keep the I2S amplifier clocked (prevents speaker pops)
+After=sound.target
+Before=record-console.service
+
+[Service]
+User=recordconsole
+Group=audio
+ExecStart=/usr/bin/aplay -q -D recordconsole -t raw -r 44100 -c 2 -f S16_LE /dev/zero
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

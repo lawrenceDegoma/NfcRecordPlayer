@@ -1,0 +1,85 @@
+# Record Console configuration.
+#
+# Copy to /etc/record-console/config.yaml (scripts/install_pi.sh does this once and
+# never overwrites your edits). Every key is optional: anything you leave out uses the
+# default shown here. Unknown keys are rejected, so a typo can't silently do nothing.
+# No secrets belong in this file — the Spotify API key lives in soloist.env (0600).
+
+paths:
+  database: /var/lib/record-console/records.db
+  media_root: /var/lib/record-console/music      # your legally obtained MP3/FLAC files
+  runtime_dir: /run/record-console               # mpv control socket
+
+nfc:
+  poll_interval_ms: 100      # one PN532 read every 100 ms
+  read_timeout_ms: 100
+  stable_reads: 3            # reads of the same tag before it counts as "placed"
+  removal_grace_ms: 650      # absent this long = removed (rides out antenna dropouts)
+  swap_grace_ms: 150         # a different tag must be seen this long to replace one
+  reconnect_initial_ms: 500  # reader unplugged: retry after 0.5 s, doubling…
+  reconnect_max_ms: 30000    # …up to every 30 s
+
+behavior:
+  insert_action: play_from_start
+  removal_action: stop                         # stop | pause
+  same_tag_retrigger: false                    # pause mode: restart instead of resume
+  resume_after_pause_on_same_tag: only_with_button   # only_with_button | auto
+  track_end_action: stay_selected_stopped
+  playback_retry_delays_ms: [1000, 3000, 8000] # if the player hiccups mid-start
+
+controls:
+  long_press_shutdown_ms: 3000   # hold the knob this long to power down
+  hold_feedback_ms: 1000         # LED starts rising after this long, as a warning
+  button_debounce_ms: 25
+  encoder_volume_step: 4         # volume change per click
+  encoder_mode: full_step        # full_step (most EC11) | half_step
+  encoder_reverse: false         # flip if clockwise turns the volume down
+  min_volume: 0
+  max_volume: 85                 # conservative ceiling for the 3 W amplifier
+  default_volume: 40             # first boot only; afterwards the last level is kept
+  volume_save_delay_ms: 5000     # save once the knob rests (spares the SD card)
+
+led:
+  max_brightness: 0.6            # 0..1 — the LED is an ambient cue, not a torch
+  gamma: 2.2
+  pwm_frequency_hz: 400
+  active_high: true
+
+hardware:
+  board: pi-zero-2w              # pi-zero-2w | pi-3b-plus (same 40-pin header)
+  pins:                          # BCM numbers; see docs/HARDWARE_DESIGN.md §5
+    nfc_cs: 5
+    encoder_a: 22
+    encoder_b: 23
+    encoder_button: 27
+    led: 25
+    tonearm_hall: 17
+
+playback:
+  local:
+    mpv_path: mpv
+    audio_device: auto           # e.g. alsa/recordconsole after scripts/setup_audio.sh
+    extra_args: []
+    ipc_timeout_ms: 2000
+    restart_backoff_max_ms: 60000
+
+spotify:                         # optional — see docs/SPOTIFY.md before enabling
+  enabled: false
+  ws_url: ws://127.0.0.1:8765    # loopback only; the Soloist API has no authentication
+  binary_path: /usr/local/bin/soloist
+  command_timeout_ms: 3000
+  build_lifetime_days: 90
+  expiry_warning_days: 21
+
+tonearm:                         # optional Hall sensor; decorative arm by default
+  enabled: false
+  active_low: true
+  debounce_ms: 60
+
+shutdown:
+  enabled: true
+  command: ["/usr/bin/systemctl", "poweroff"]   # authorised by the polkit rule
+
+logging:
+  level: INFO                    # DEBUG | INFO | WARNING | ERROR
+  format: text                   # text | json

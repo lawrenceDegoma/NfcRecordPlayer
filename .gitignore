@@ -1,0 +1,43 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Local data — never commit
+*.db
+*.db-wal
+*.db-shm
+music/
+media/
+records-backup*.csv
+
+# Audio: songs are owner-supplied and copyrighted. Test tones are generated at runtime.
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.oga
+*.opus
+*.wav
+
+# Secrets and third-party binaries (Spotify Soloist must never be redistributed)
+.env
+soloist.env
+soloist
+soloist_release_*
+*.tar.gz
+
+# Local config overrides (config.example.yaml is the committed reference)
+config.yaml
+config.dev.yaml
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
