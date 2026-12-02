@@ -174,6 +174,7 @@ the reader, GPIO and audio devices.
 | `record-console set-media <slug> --file … \| --spotify-uri … [--backend …]` | what a record plays |
 | `record-console validate-media` | every file exists, is readable and is inside the media folder |
 | `record-console scan` | live view of tags being placed |
+| `record-console nfc-test [slug…] [--angles …] [--soak S] [--empty S \| --empty-only]` | guided reliability test: detect time per angle, stationary stability, shelf check; saves a Markdown report |
 | `record-console diagnostics [--probe-nfc]` | power, temperature, SPI, GPIO, audio, database, power-off permission, Spotify |
 | `record-console speaker-test` | generated chime: left channel, then right |
 | `record-console led-demo` | cycle through every LED pattern |

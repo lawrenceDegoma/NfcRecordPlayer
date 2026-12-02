@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__
@@ -406,6 +407,312 @@ def cmd_scan(args, config: Config, ui: Ui) -> int:
     return EXIT_OK
 
 
+def _monotonic_ms() -> int:
+    return time.monotonic_ns() // 1_000_000
+
+
+def _wall_now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+@dataclasses.dataclass
+class NfcTestRun:
+    """Results so far. Filled in as the test goes, so an interrupted run still reports."""
+
+    trials: list = dataclasses.field(default_factory=list)
+    stationary: list = dataclasses.field(default_factory=list)
+
+
+class _Bench:
+    """Polls the reader at the configured cadence for the reliability test."""
+
+    def __init__(self, reader, config: Config, clock_ms: Callable[[], int], sleep: Callable[[float], None]):
+        self.reader = reader
+        self.nfc = config.nfc
+        self.settings = DetectorSettings.from_config(config.nfc)
+        self.clock_ms = clock_ms
+        self.sleep = sleep
+
+    def poll(self) -> tuple[int, str | None]:
+        from .nfc import ReaderError
+
+        try:
+            uid = self.reader.read_uid(self.nfc.read_timeout_ms / 1000)
+        except ReaderError as exc:
+            raise CliError(f"the reader stopped answering: {exc}") from None
+        return self.clock_ms(), uid
+
+    def pause(self) -> None:
+        self.sleep(self.nfc.poll_interval_ms / 1000)
+
+    def ensure_empty(self, ui: Ui, prompt: str, *, timeout_s: float = 300) -> None:
+        """Wait until nothing has been read for the removal grace, prompting if needed."""
+        _, uid = self.poll()
+        if uid is not None:
+            ui.print(f"  {ui.s(prompt, 'grey')}")
+        last_seen = self.clock_ms()
+        deadline = last_seen + int(timeout_s * 1000)
+        while True:
+            now, uid = self.poll()
+            if uid is not None:
+                last_seen = now
+            elif now - last_seen >= self.settings.removal_grace_ms:
+                return
+            if now >= deadline:
+                raise CliError("the platter never cleared. Is a tag lying near the reader?")
+            self.pause()
+
+
+def run_nfc_test(
+    reader,
+    records: list[Record],
+    angles: list[int],
+    config: Config,
+    ui: Ui,
+    run: NfcTestRun,
+    *,
+    soak_ms: int,
+    empty_ms: int = 0,
+    targets=None,
+    clock_ms: Callable[[], int] = _monotonic_ms,
+    sleep: Callable[[float], None] = time.sleep,
+    wall: Callable[[], datetime] = _wall_now,
+) -> NfcTestRun:
+    """Guided reliability test shared by the CLI and tests. Appends results to ``run``."""
+    from .reliability import (
+        Outcome,
+        PlacementTrial,
+        StationaryCheck,
+        StationaryEntry,
+        Targets,
+        TrialEntry,
+    )
+
+    targets = targets or Targets()
+    bench = _Bench(reader, config, clock_ms, sleep)
+    s = ui.s
+
+    def stationary(expected: str | None, duration_ms: int) -> StationaryCheck:
+        start = clock_ms()
+        check = StationaryCheck(expected, bench.settings, start, duration_ms)
+        next_report = start + 60_000
+        while check.result is None:
+            now, uid = bench.poll()
+            check.observe(now, uid)
+            if check.result is None and now >= next_report:
+                next_report += 60_000
+                changes = check.elapsed_changes
+                status = s.ok("no changes") if not changes else s.bad(f"{changes} change{'s' * (changes > 1)}")
+                rate = f" · {check.stats(now).read_rate:.0%} reads" if expected else ""
+                ui.print(f"    {s.muted(_mmss(now - start) + ' / ' + _mmss(duration_ms))}  {status}{rate}")
+            bench.pause()
+        return check
+
+    if empty_ms:
+        ui.print(f"\n  {s('Empty platter', 'cream', 'bold')}  {s.muted('(shelf false-start check)')}")
+        bench.ensure_empty(ui, "Clear the platter and put every record on the shelf…")
+        ui.print(f"  {s.muted(f'Leave everything alone for {_mmss(empty_ms)}…')}")
+        at = wall().strftime("%H:%M:%S")
+        result = stationary(None, empty_ms).result
+        run.stationary.append(StationaryEntry(None, None, at, result))
+        _print_stationary(ui, result)
+
+    for index, record in enumerate(records, 1):
+        prefix = s(f"[{index}/{len(records)}]", "grey") if len(records) > 1 else ""
+        ui.print(f"\n  {prefix} {s(record.label, 'cream', 'bold')}")
+        for angle in angles:
+            bench.ensure_empty(ui, f"Lift the record off and turn it to {angle}°…")
+            ui.print(f"  {s.muted(f'Mount it at {angle}°…')}")
+            at = wall().strftime("%H:%M:%S")
+            trial = PlacementTrial(record.tag_uid, bench.settings, targets, clock_ms())
+            result = None
+            while result is None:
+                now, uid = bench.poll()
+                result = trial.observe(now, uid)
+                if result is None:
+                    bench.pause()
+            run.trials.append(TrialEntry(record.number, record.slug, record.tag_uid, angle, at, result))
+            mark = s.ok() if result.passed else s.bad()
+            detect = f"{result.detect_ms / 1000:.2f} s" if result.detect_ms is not None else ""
+            held = f" · {result.held.read_rate:.0%} reads while held" if result.held else ""
+            word = "" if result.outcome is Outcome.PASS else s(result.outcome.value, "red") + " "
+            detail = f" · {result.detail}" if result.detail and not result.passed else ""
+            ui.print(f"    {mark} {angle:>3}°  {word}{detect}{s.muted(held + detail)}")
+        if soak_ms:
+            prompt = f"Leave it mounted and don't touch the console for {_mmss(soak_ms)}…"
+            ui.print(f"  {s.muted(prompt)}")
+            at = wall().strftime("%H:%M:%S")
+            result = stationary(record.tag_uid, soak_ms).result
+            run.stationary.append(StationaryEntry(record.number, record.slug, at, result))
+            _print_stationary(ui, result)
+    return run
+
+
+def _print_stationary(ui: Ui, result) -> None:
+    s = ui.s
+    if result.passed:
+        ui.print(f"    {s.ok()} no changes in {_mmss(result.duration_ms)}")
+    else:
+        ui.print(f"    {s.bad()} {len(result.changes)} change(s): {'; '.join(result.changes)}")
+
+
+def _mmss(ms: int) -> str:
+    total = max(0, ms) // 1000
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _parse_angles(text: str) -> list[int]:
+    try:
+        angles = [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError("angles are whole degrees, e.g. 0,90,180,270") from None
+    if not angles or any(not 0 <= a < 360 for a in angles) or len(set(angles)) != len(angles):
+        raise argparse.ArgumentTypeError("give distinct angles from 0 to 359, e.g. 0,90,180,270")
+    return angles
+
+
+def cmd_nfc_test(args, config: Config, ui: Ui) -> int:
+    from .reliability import Targets, render_markdown, summarize
+
+    targets = Targets()
+    soak_ms = int(args.soak * 1000)
+    empty_s = args.empty if args.empty is not None else (targets.stationary_ms / 1000 if args.empty_only else 0)
+    empty_ms = int(empty_s * 1000)
+    if soak_ms < 0 or empty_ms < 0:
+        raise CliError("durations can't be negative")
+    if args.empty_only and (args.records or not empty_ms):
+        raise CliError("--empty-only runs just the shelf check: give no records and a duration above 0")
+    repo = _open_repo(config)
+    try:
+        if args.records:
+            records = [_record_arg(repo, token) for token in args.records]
+            missing = [r for r in records if not r.tag_uid]
+            if missing:
+                raise CliError(
+                    f"{missing[0].label} has no tag yet. Enroll it first: record-console enroll {missing[0].slug}"
+                )
+        elif args.empty_only:
+            records = []
+        else:
+            records = [r for r in repo.list_records() if r.tag_uid]
+            if not records:
+                raise CliError("no records have tags yet. Run `record-console enroll --all` first")
+    finally:
+        repo.close()
+
+    started = _wall_now()
+    report = (
+        Path(args.report)
+        if args.report
+        else (config.paths.database.parent / "reports" / f"nfc-test-{started:%Y%m%d-%H%M%S}.md")
+    )
+    reader, description = _hardware_reader(config)
+    plan = []
+    if empty_ms:
+        plan.append(f"empty platter {_mmss(empty_ms)}")
+    if records:
+        plan.append(f"{len(records)} record(s) × {len(args.angles)} angle(s)")
+        if soak_ms:
+            plan.append(f"{_mmss(soak_ms)} stationary each")
+    estimate_s = empty_ms / 1000 + len(records) * (len(args.angles) * 15 + soak_ms / 1000)
+    ui.print(banner("NFC reliability test", f"{description} · Ctrl-C stops and saves", style=ui.s))
+    ui.info(f"{' · '.join(plan)} · about {max(1, round(estimate_s / 60))} min")
+    ui.info("Detect time starts at the reader's first read, so take your time mounting.")
+
+    run = NfcTestRun()
+    interrupted = True
+    try:
+        run_nfc_test(
+            reader,
+            records,
+            args.angles,
+            config,
+            ui,
+            run,
+            soak_ms=soak_ms,
+            empty_ms=empty_ms,
+            targets=targets,
+            clock_ms=_monotonic_ms,
+            sleep=_sleep,
+            wall=_wall_now,
+        )
+        interrupted = False
+    finally:
+        reader.close()
+        if run.trials or run.stationary:
+            text = render_markdown(
+                meta={
+                    "Build": f"record-console {__version__}",
+                    "Reader": description,
+                    "Started": f"{started:%Y-%m-%d %H:%M:%S %Z}".strip(),
+                    "Finished": f"{_wall_now():%Y-%m-%d %H:%M:%S %Z}".strip(),
+                    "Plan": " · ".join(plan),
+                },
+                records=[(r.number, r.slug, r.tag_uid) for r in records],
+                angles=args.angles,
+                trials=run.trials,
+                stationary=run.stationary,
+                settings=DetectorSettings.from_config(config.nfc),
+                poll_interval_ms=config.nfc.poll_interval_ms,
+                targets=targets,
+                interrupted=interrupted,
+            )
+            try:
+                report.parent.mkdir(parents=True, exist_ok=True)
+                report.write_text(text, encoding="utf-8")
+            except OSError as exc:
+                ui.error(f"couldn't save the report to {report}: {exc.strerror or exc}")
+                report = None
+            else:
+                if interrupted:
+                    ui.print()
+                    ui.info(f"partial report saved to {report}")
+
+    summary = summarize(run.trials, run.stationary, targets)
+    _print_nfc_summary(ui, records, args.angles, run, summary, targets, config)
+    if report is not None:
+        ui.info(f"report: {report}")
+    shelf_only_ok = summary.trials == 0 and summary.stationary_ok
+    return EXIT_OK if shelf_only_ok or summary.meets_targets else EXIT_FAIL
+
+
+def _print_nfc_summary(ui: Ui, records, angles, run: NfcTestRun, summary, targets, config: Config) -> None:
+    from .reliability import cell, gap_warning, stationary_cell
+
+    s = ui.s
+    if records:
+        by_cell = {(t.slug, t.angle): t.result for t in run.trials}
+        soak = {e.slug: e.result for e in run.stationary if e.slug is not None}
+        rows = [
+            [
+                f"{r.number:02d}",
+                r.slug,
+                *(cell(by_cell.get((r.slug, a))) for a in angles),
+                stationary_cell(soak.get(r.slug)),
+            ]
+            for r in records
+        ]
+        ui.print(section("Results", style=s))
+        ui.print(table(["#", "Record", *(f"{a}°" for a in angles), "Stationary"], rows, style=s))
+        ui.print()
+    if summary.trials:
+        mark = s.ok() if summary.detection_ok else s.bad()
+        target = f"target ≥ {targets.first_attempt_rate:.0%} within {targets.detect_within_ms / 1000:g} s"
+        ui.print(
+            f"  {mark} first-attempt detection {summary.passes}/{summary.trials} ({summary.rate:.0%})  {s.muted(target)}"
+        )
+    if summary.stationary:
+        mark = s.ok() if summary.stationary_ok else s.bad()
+        ui.print(f"  {mark} stationary: {summary.spurious_changes} spurious change(s)")
+    warning = gap_warning(summary, DetectorSettings.from_config(config.nfc), targets)
+    if warning:
+        ui.warn(warning)
+
+
 def cmd_diagnostics(args, config: Config, ui: Ui) -> int:
     from .diagnostics import Status, run_all
 
@@ -578,6 +885,15 @@ def build_parser() -> argparse.ArgumentParser:
     add("validate-media", cmd_validate_media, "check every configured audio file exists and is safe")
     sp = add("scan", cmd_scan, "show tags as they are placed (hardware)")
     sp.add_argument("--seconds", type=float)
+    sp = add("nfc-test", cmd_nfc_test, "measure detection time and stability for each record (hardware)")
+    sp.add_argument("records", nargs="*", help="slugs or numbers (default: every enrolled record)")
+    sp.add_argument(
+        "--angles", type=_parse_angles, default=[0, 90, 180, 270], help="comma-separated (default: 0,90,180,270)"
+    )
+    sp.add_argument("--soak", type=float, default=300, help="stationary seconds per record (default 300; 0 skips)")
+    sp.add_argument("--empty", type=float, metavar="SECONDS", help="first check the empty platter for this long")
+    sp.add_argument("--empty-only", action="store_true", help="only the empty-platter (shelf) check; 300 s by default")
+    sp.add_argument("--report", help="where to save the Markdown report (default: next to the database)")
     sp = add("diagnostics", cmd_diagnostics, "check power, audio, SPI, database and more")
     sp.add_argument("--probe-nfc", action="store_true", help="also talk to the PN532 (service must be stopped)")
     sp = add("speaker-test", cmd_speaker_test, "play a generated chime on the left, then the right speaker")

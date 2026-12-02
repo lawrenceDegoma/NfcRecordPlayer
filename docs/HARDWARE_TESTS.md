@@ -11,7 +11,23 @@ Build under test: `record-console version` → ________ · Pi OS: ________ · Da
 
 Setup: PVC disc + 25 mm NTAG213 at ~16 mm radius + 1.5–2 mm printed window + puck fitted.
 Target: ≥ 95 % first-attempt detection within 1 s; no spurious changes over 5 min.
-Use `record-console scan` (service stopped) and a stopwatch or the printed timestamps.
+
+Measure it with the guided test (service stopped first: `sudo systemctl stop record-console`):
+
+```bash
+record-console nfc-test                 # every enrolled record: 0/90/180/270° + 5 min stationary each (~85 min)
+record-console nfc-test 3 7 --soak 0    # spot-check two records, angles only
+record-console nfc-test --empty-only    # shelf false-start check: empty platter, 5 min
+```
+
+Mark 0° with a pencil tick on the platter and turn the disc a quarter at a time. The
+command prompts for each mount and saves a report next to the database
+(`/var/lib/record-console/reports/`, or `--report FILE`). The report includes this
+table, already filled in with redacted UIDs, and every measurement behind it. Detect
+time runs from the reader's first read of the tag to confirmation, so mounting speed
+doesn't count. Ctrl-C stops the run and still saves what was measured. The exit code
+is 0 only if the targets are met. The targets are fixed: if the hardware misses them,
+change the mount, not the numbers.
 
 | # | Slug | Tag UID (redacted) | 0° | 90° | 180° | 270° | 5-min stationary: changes? | Notes |
 | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
