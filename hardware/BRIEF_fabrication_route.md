@@ -22,7 +22,8 @@ From the firmware/bench session, 2026-12-08. These decisions were made with the 
   cut list, or careful hand cuts with a pull saw and mitre box. The largest piece is about 352 × 160.
 - **3D printing: the local library, free.** Limits: **2 prints per week per patron, up to 4 h of
   print time** (no combining or rolling over; large parts can be split across weeks); **files must be
-  .stl**. That's about 5–6 prints before Dec 25, so:
+  .stl**. The owner believes the 4 h is **per print** and will confirm when enrolling; until then,
+  keep each plate under ~3.5 h. That's about 5–6 prints before Dec 25, so:
   - Deliver each part as a **separate STL**, plus **plate-ready STLs that group small parts** (post,
     cap, reader carrier, test coupons), so one "print" covers several parts.
   - Keep every plate **under ~3.5 h** at typical library settings (0.2 mm layers, 15–20% infill) and
