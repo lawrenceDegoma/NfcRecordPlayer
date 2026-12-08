@@ -20,8 +20,30 @@ From the firmware/bench session, 2026-12-08. These decisions were made with the 
   walnut-faced ply from a lumber yard or Rockler. Home Depot's panel saw is rough (about ±3 mm,
   chipping), so final sizes come from either a **lumber-yard cut-to-size service** working from your
   cut list, or careful hand cuts with a pull saw and mitre box. The largest piece is about 352 × 160.
-- 3D printing route is undecided: buy a small printer (e.g. Bambu Lab A1 mini) or use an online
-  service (1–2 weeks shipping). Assume **at least one reprint** of the platter, post and cap.
+- **3D printing: the local library, free.** Limits: **2 prints per week per patron, up to 4 h of
+  print time** (no combining or rolling over; large parts can be split across weeks); **files must be
+  .stl**. That's about 5–6 prints before Dec 25, so:
+  - Deliver each part as a **separate STL**, plus **plate-ready STLs that group small parts** (post,
+    cap, reader carrier, test coupons), so one "print" covers several parts.
+  - Keep every plate **under ~3.5 h** at typical library settings (0.2 mm layers, 15–20% infill) and
+    state the estimated time, orientation and support needs for each.
+  - Make **week 1 a test-coupon plate**: disc-hole/post fit, snap-cap fit, and 1.5 mm and 2.0 mm
+    window-skin squares for NFC read tests. The final platter comes after those are proven.
+  - Material is probably **PLA** (library stock; check for PETG). PLA is fine at the front of the
+    cabinet. **No carbon-fibre or metal-filled filament** anywhere near the NFC path.
+  - The platter (Ø118) must fit the library's bed and print flat; consider printing the 1.5–2 mm
+    window region face-down.
+  - Fallback for a late reprint: an online service (1–2 weeks shipping).
+  - Optional: print the two Ø104 grille frames too, if a slot is free.
+  - Equipment (local library MakerSpace page, checked 2026-12-08): **Ultimaker** printers,
+    sliced in **Ultimaker Cura** on the library's iMacs, so orientation and settings can probably be
+    set on site. Ultimaker beds easily fit Ø118. If bringing filament is allowed, Ultimakers use
+    **2.85 mm** filament, not 1.75 mm.
+  - The same MakerSpace has **Cricut cutting machines** (plus an EasyPress), a staple/nail gun and
+    hand tools. Use the Cricut for the 14 centre labels, the sleeves (cut and score on cardstock), the
+    grille-cloth circles, and **full-size paper drilling templates** for the front panel (speaker
+    centres, NFC window, knob, LED). Please provide SVG/PDF outlines for those. There is **no
+    woodworking or laser cutter**, so the wood route in this brief stands.
 
 ## 3. Design changes requested
 
